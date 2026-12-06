@@ -7,6 +7,13 @@ module.exports = function createPlatform() {
   const ctx = canvas.getContext('2d');
   const platform = {
     api, canvas, ctx,
+    loadImage(src, done) {
+      if (!api.createImage) { done(null); return; }
+      const img = api.createImage();
+      img.onload = () => done(img);
+      img.onerror = () => done(null);
+      img.src = src;
+    },
     load() { try { return api.getStorageSync('parallel-life-v1') || null; } catch (_) { return { invalid: true }; } },
     save(value) { try { api.setStorageSync('parallel-life-v1', value); return true; } catch (_) { return false; } },
     clear() { try { api.removeStorageSync('parallel-life-v1'); return true; } catch (_) { return false; } },
@@ -24,6 +31,19 @@ module.exports = function createPlatform() {
       const cancel=()=>finish(null);
       api.onKeyboardConfirm(confirm);if(api.onKeyboardComplete)api.onKeyboardComplete(cancel);
       api.showKeyboard({defaultValue:value,maxLength:600,multiple:true,confirmHold:false,confirmType:'done',fail:cancel});
+    },
+    exportPoster(draw, done) {
+      if (api.__exportPoster) { try { api.__exportPoster(draw); done(true); } catch (_) { done(false); } return; }
+      let off; try { off = api.createOffscreenCanvas({ type: '2d', width: 1080, height: 1920 }); } catch (_) { done(false); return; }
+      const ctx = off.getContext('2d'); draw(ctx, 1080, 1920);
+      const finish = ok => done(!!ok);
+      if (!api.canvasToTempFilePath) { finish(false); return; }
+      api.canvasToTempFilePath({ canvas: off, destWidth: 1080, destHeight: 1920, success: res => {
+        const file = res.tempFilePath;
+        if (api.saveImageToPhotosAlbum) api.saveImageToPhotosAlbum({ filePath: file, success: () => finish(true), fail: () => { if (api.previewImage) api.previewImage({ urls: [file] }); finish(true); } });
+        else if (api.previewImage) { api.previewImage({ urls: [file] }); finish(true); }
+        else finish(false);
+      }, fail: () => finish(false) });
     },
     share() { if(api.shareAppMessage) api.shareAppMessage({title:'六种人生，发现你的恋爱剧本',query:'from=parallel-life'}); },
     shareMenu() { if(api.showShareMenu) api.showShareMenu({menus:['shareAppMessage']}); }

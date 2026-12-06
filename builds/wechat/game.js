@@ -2,7 +2,7 @@
 (function(modules){const cache={};function require(id){if(cache[id])return cache[id].exports;const m=cache[id]={exports:{}};modules[id](m,m.exports,require);return m.exports;}require(0);})([function(module,exports,require){
 'use strict';
 const createPlatform = require(1);
-const {round, scene, doors} = require(2);
+const {round} = require(2);
 const data = require(3);
 const {buildReport} = require(7);
 
@@ -35,7 +35,7 @@ state.reflections=Object.fromEntries(Object.entries(state.reflections&&typeof st
 state.trail=[...new Set([...(Array.isArray(state.trail)?state.trail:[]),...Object.keys(state.answers)].filter(id=>bank().some(q=>q.question_id===id)))];
 function go(next,keep=false){if(next==='report'&&screen!=='report'){reportPage=0;reportScores=false;}screen=next==='report'&&!reportReady()?'lives':next;scroll=0;selected=screen==='story'&&question()?state.answers[question().question_id]||null:null;if(screen==='story'&&question()&&!state.trail.includes(question().question_id))state.trail.push(question().question_id);focusIndex=-1;if(!keep)persist();P.announce('screen',{screen,answered:count()});render();}
 function txt(text,x,y,size=16,color=COL.ink,weight='normal',family='sans-serif'){c.font=`${weight} ${size}px ${family}`;c.fillStyle=color;c.textAlign='left';c.textBaseline='top';c.fillText(String(text),x,y);}
-function lines(text,width,size=16,weight='normal'){c.font=`${weight} ${size}px sans-serif`;const result=[];for(const para of String(text||'').split('\n')){let line='';for(const ch of para){if(c.measureText(line+ch).width>width&&line){result.push(line);line=ch;}else line+=ch;}result.push(line);}return result;}
+function lines(text,width,size=16,weight='normal'){c.font=`${weight} ${size}px sans-serif`;const hang=/^[，。、；：！？）」』》…]/,result=[];for(const para of String(text||'').split('\n')){let line='';for(const ch of para){if(c.measureText(line+ch).width>width&&line){if(hang.test(ch)&&line.length>1){result.push(line.slice(0,-1));line=line.slice(-1)+ch;}else{result.push(line);line=ch;}}else line+=ch;}if(line)result.push(line);}return result;}
 function wrap(text,x,y,width,size=16,color=COL.ink,lh=26,weight='normal'){const ls=lines(text,width,size,weight);ls.forEach((t,i)=>txt(t,x,y+i*lh,size,color,weight));return y+ls.length*lh;}
 function box(x,y,w,h,fill=COL.white,stroke=COL.line,r=16){round(c,x,y,w,h,r);c.fillStyle=fill;c.fill();if(stroke){c.strokeStyle=stroke;c.lineWidth=1;c.stroke();}}
 function hit(x,y,w,h,label,fn,fixed=false){const ry=y-(fixed?0:scroll);if(fixed||(ry+h>TOP&&ry<BOTTOM))hits.push({x,y:ry,w,h,label,fn,fixed});}
@@ -46,27 +46,44 @@ function header(){
  c.fillStyle=COL.white;c.fillRect(0,0,W,TOP);const y=P.navTop+(TOP-P.navTop-18)/2;c.font='600 17px sans-serif';txt('平行人生',(W-c.measureText('平行人生').width)/2,y,17,COL.ink,'600');
  if(screen!=='home'){c.strokeStyle=COL.ink;c.lineWidth=2;c.beginPath();c.moveTo(PAD+8,y+2);c.lineTo(PAD+1,y+9);c.lineTo(PAD+8,y+16);c.stroke();c.lineWidth=1;txt('返回',PAD+18,y+2,14,COL.ink);hit(8,P.navTop,76,TOP-P.navTop,'返回',back,true);}else{txt('设置',PAD,y+2,14,COL.ink);hit(8,P.navTop,64,TOP-P.navTop,'设置',()=>go('settings'),true);}
 }
-function back(){if(confirmAction){confirmAction=null;render();return;}if(['story','prologue'].includes(screen))go('lives');else go('home',true);}
+function back(){if(confirmAction){confirmAction=null;render();return;}if(screen==='poster'){go('report');return;}if(screen==='story'){go('prologue');return;}go('home',true);}
 function restart(){confirmAction={title:'重新开始一段旅程？',text:'这会清除当前答案与报告补充。',run:()=>{state={version:1,edition:state.edition,mode:state.mode,answers:{},reflections:{},trail:[],lifeId:'L1',index:0,screen:'setup',started:false,reducedMotion:state.reducedMotion};restored=false;go('setup');}};render();}
-function start(){state.started=true;persist();go('lives');}
+const lifeOrderIds=['L1','L4','L3','L6','L5','L2'];
+const lifeGuide={
+ L1:{pressure:'时间不够的时候，你怎么对待亲密关系。',tag:'时间不够'},
+ L4:{pressure:'节奏不固定的时候，你会不会往后退。',tag:'节奏不固定'},
+ L3:{pressure:'家人和熟人在场时，边界放在哪里。',tag:'家人与熟人'},
+ L6:{pressure:'钱和自我价值挤在一起时，你怎么去爱。',tag:'钱与自我价值'},
+ L5:{pressure:'风险握在你手里时，你会不会把对方拉进决定。',tag:'风险与决定'},
+ L2:{pressure:'当你掌握资源，你还是不是同一种人。',tag:'掌握资源'}
+};
+function orderedLives(){return lifeOrderIds.map(id=>lives().find(l=>l.id===id)).filter(Boolean);}
+function orderedQuestions(){const all=bank();return lifeOrderIds.flatMap(id=>all.filter(q=>q.life_id===id));}
+function nextIncomplete(){return orderedLives().find(l=>!completed(l));}
+function hasFresh(){return bank().some(q=>!answered(q));}
+function hasGap(){return bank().some(q=>answered(q)&&!validAnswer(q));}
+function start(){state.started=true;state.lifeId=lifeOrderIds[0];state.index=0;enterLife(lifeOrderIds[0]);}
 function enterLife(id){state.lifeId=id;const qs=questions(),i=qs.findIndex(q=>!validAnswer(q));state.index=Math.max(0,i);go(i===0&&!state.trail.includes(qs[0].question_id)?'prologue':'story');}
 function visitQuestion(q){if(!q)return;state.lifeId=q.life_id;state.index=questions().findIndex(item=>item.question_id===q.question_id);go('story');}
 function previousQuestion(){const i=state.trail.indexOf(question().question_id);if(i>0)visitQuestion(bank().find(q=>q.question_id===state.trail[i-1]));}
 function editAnswers(){visitQuestion(bank().find(q=>q.question_id===state.trail[state.trail.length-1])||bank()[bank().length-1]);}
-function submit(choiceId,questionId){const q=question();if(screen!=='story'||!q||q.question_id!==questionId||Date.now()<choiceLockedUntil||(choiceId!==null&&!q.choices.some(o=>o.choice_id===choiceId)))return;choiceLockedUntil=Date.now()+220;const wasComplete=reportReady();state.answers[q.question_id]=choiceId;P.announce('answer',{id:q.question_id,choice:choiceId});if(!wasComplete&&reportReady())go('report');else advance();}
+function submit(choiceId,questionId){const q=question();if(screen!=='story'||!q||q.question_id!==questionId||(choiceId!==null&&!q.choices.some(o=>o.choice_id===choiceId)))return;if(Date.now()<choiceLockedUntil&&choiceId===selected)return;choiceLockedUntil=Date.now()+220;state.answers[q.question_id]=choiceId;selected=choiceId;P.announce('answer',{id:q.question_id,choice:choiceId});persist();if(choiceId===null)advance();else render();}
 function advance(){
  const all=bank(),q=question(),i=state.trail.indexOf(q.question_id),nextId=state.trail[i+1];
  if(nextId){visitQuestion(all.find(item=>item.question_id===nextId));return;}
  if(reportReady()){go('report');return;}
- const j=all.findIndex(item=>item.question_id===q.question_id),ordered=[...all.slice(j+1),...all.slice(0,j)];
- const next=ordered.find(item=>!answered(item))||ordered.find(item=>!validAnswer(item));
- if(next)visitQuestion(next);else go('lives');
+ const seq=orderedQuestions(),j=seq.findIndex(item=>item.question_id===q.question_id),ordered=[...seq.slice(j+1),...seq.slice(0,j)];
+ const next=ordered.find(item=>!answered(item));
+ if(!next){go('lives');return;}
+ const first=seq.find(item=>item.life_id===next.life_id);
+ if(next.life_id!==q.life_id&&first&&next.question_id===first.question_id&&!state.trail.includes(first.question_id)){enterLife(next.life_id);return;}
+ visitQuestion(next);
 }
-function resume(){const q=question();if(state.started&&q&&['feedback','stage','ending'].includes(state.screen)){if(!state.trail.includes(q.question_id))state.trail.push(q.question_id);if(state.screen==='stage')go('story');else advance();}else if(state.started&&q&&state.screen==='story')go('story');else if(reportReady())go('report');else if(state.started&&q)go('story');else go('lives');}
-function home(){let y=TOP+18;txt('一场关于选择与靠近的旅程',PAD,y,12,COL.muted);y+=32;txt('如果人生重来，',PAD,y,30,COL.ink,'600','sans-serif');y+=42;txt('你会怎样去爱？',PAD,y,30,COL.ink,'600','sans-serif');y+=58;
- doors(c,PAD,y,CW,Math.min(242,H*.28));y+=Math.min(242,H*.28)+24;
- y=wrap('六种人生，六段关系。\n在每一次心动与犹豫里，读懂自己的选择。',PAD,y,CW,15,COL.ink,25);
- y+=22;if(reportReady()){button('人格图鉴',PAD,y,(CW-12)/2,42,()=>go('library'));button('我的报告',PAD+(CW+12)/2,y,(CW-12)/2,42,()=>go('report'));}else button('人格图鉴',PAD,y,CW,42,()=>go('library'));y+=62;
+function resume(){const q=question();if(state.started&&q&&['feedback','stage','ending'].includes(state.screen)){if(!state.trail.includes(q.question_id))state.trail.push(q.question_id);if(state.screen==='stage')go('story');else advance();}else if(state.started&&q&&state.screen==='story')go('story');else if(reportReady())go('report');else if(state.started&&!hasFresh()&&hasGap())go('lives');else if(state.started){const l=nextIncomplete();if(l)enterLife(l.id);else go('lives');}else go('lives');}
+function home(){let y=TOP+18;txt('测一下你的恋爱人格',PAD,y,12,COL.muted);y+=32;txt('开启多段人生，',PAD,y,30,COL.ink,'600','sans-serif');y+=42;txt('看你是哪一种',PAD,y,30,COL.ink,'600','sans-serif');y+=58;
+ drawLifeGrid(c,PAD,y,CW,Math.min(242,H*.28));y+=Math.min(242,H*.28)+24;
+ y=wrap('走过六种人生里的选择，测出你在恋爱中的人格类型。',PAD,y,CW,15,COL.ink,25);
+ y+=22;if(reportReady()){button('我的报告',PAD,y,CW,42,()=>go('report'));y+=62;}
  y=wrap('娱乐体验 · 非心理诊断',PAD,y,CW,12,COL.muted,20);
  foot(state.started?'继续我的旅程':'开启我的人生',()=>state.started?resume():go('setup'),true,state.started?{label:'重新开始',fn:restart}:null);return y+24;
 }
@@ -74,19 +91,20 @@ function setup(){let y=heading('','选择你的视角');
  button('女生视角',PAD,y,(CW-12)/2,62,()=>{state.edition='female';render();},state.edition==='female'?'active':'secondary');button('男生视角',PAD+(CW+12)/2,y,(CW-12)/2,62,()=>{state.edition='male';render();},state.edition==='male'?'active':'secondary');y+=92;
  txt('想走多远？',PAD,y,22,COL.ink,'600','sans-serif');y+=42;
  for(const m of [36,72]){box(PAD,y,CW,94,state.mode===m?'#eaf8ef':COL.white,state.mode===m?COL.ink:COL.line);txt(m===36?'轻旅程 · 36个选择':'深旅程 · 72个选择',PAD+18,y+17,19,COL.ink,'600');txt(m===36?'走过六段人生，适合第一次探索':'每个阶段多一次抉择，看看细微差异',PAD+18,y+52,12,COL.muted);hit(PAD,y,CW,94,`${m}题`,()=>{state.mode=m;render();});y+=108;}
- foot('去选一段人生',start);return y+24;
+ foot('开始第一段',start);return y+24;
 }
-const lifeTags=['时间与陪伴','平等与家族','故乡与远方','自由与回应','理想与风险','责任与自我'];
-function lifeList(){let y=heading('','选择一段人生',`${lives().filter(completed).length}/6 人生 · ${count()}/${state.mode}`);
- lives().forEach((l,i)=>{const n=bank().filter(q=>q.life_id===l.id&&validAnswer(q)).length,total=state.mode/6;box(PAD,y,CW,108);scene(c,PAD+10,y+10,83,88,i);txt(l.name,PAD+108,y+17,19,COL.ink,'600','sans-serif');txt(lifeTags[i],PAD+108,y+47,12,COL.muted);txt(n===total?'已完成':n?`继续 ${n}/${total} →`:'进入 →',PAD+108,y+76,12,COL.coral);hit(PAD,y,CW,108,l.name,()=>enterLife(l.id));y+=122;});foot(reportReady()?'查看结果':'继续',()=>reportReady()?go('report'):enterLife(lives().find(l=>!completed(l)).id));return y;
+function lifeList(){const list=orderedLives();let y=heading('','补答跳过的情境',`${list.filter(completed).length}/6 段已完成 · ${count()}/${state.mode}`);
+ y=wrap('六段人生按固定顺序互相照见。这里只用来补上跳过的选择。',PAD,y,CW,15,COL.ink,25);y+=16;
+ list.forEach(l=>{const n=bank().filter(q=>q.life_id===l.id&&validAnswer(q)).length,total=state.mode/6;box(PAD,y,CW,108);drawLifeScene(c,PAD+10,y+10,83,88,Number(l.id.slice(1))-1);txt(l.name,PAD+108,y+17,19,COL.ink,'600','sans-serif');txt(lifeGuide[l.id].tag,PAD+108,y+47,12,COL.muted);txt(n===total?'已完成':`补答 ${n}/${total}`,PAD+108,y+76,12,COL.coral);hit(PAD,y,CW,108,l.name,()=>enterLife(l.id));y+=122;});
+ const pending=nextIncomplete();foot(reportReady()?'查看结果':'继续补答',()=>reportReady()?go('report'):pending?enterLife(pending.id):go('home',true));return y;
 }
-function prologue(){const l=life();let y=heading(`人生 ${l.id.slice(1)} / 6`,l.name,lifeTags[Number(l.id.slice(1))-1]);scene(c,PAD,y,CW,204,Number(l.id.slice(1))-1);y+=224;y=wrap(l.background,PAD,y,CW,16,COL.ink,27);y+=26;txt(`这一次，你遇见 ${l.partner_name}`,PAD,y,20,COL.ink,'600','sans-serif');y+=38;y=wrap(l.partner_profile,PAD,y,CW,15,COL.muted,25);foot('走进故事',()=>go('story'));return y+30;}
+function prologue(){const l=life(),guide=lifeGuide[l.id],n=lifeOrderIds.indexOf(l.id)+1;let y=heading(`第 ${n} 段 / 共 6 段`,l.name,guide.pressure);drawLifeScene(c,PAD,y,CW,204,Number(l.id.slice(1))-1);y+=224;y=wrap(l.background,PAD,y,CW,16,COL.ink,27);y+=26;txt(`这一次，你遇见 ${l.partner_name}`,PAD,y,20,COL.ink,'600','sans-serif');y+=38;y=wrap(l.partner_profile,PAD,y,CW,15,COL.muted,25);y+=28;if(hasGap()){txt('去补答跳过的情境',PAD,y,14,COL.coral);hit(PAD,y-8,CW,36,'去补答跳过的情境',()=>go('lives'));y+=40;}foot('进入这一段',()=>go('story'));return y+30;}
 function storyScreen(){const q=question();if(!q)return heading('故事暂时无法打开','请返回人生列表','当前记录未找到对应情境。');let y=TOP+14;
  txt(`${life().name} · ${q.stage_name}`,PAD,y,12,COL.muted);txt(`${count()} / ${state.mode}`,W-PAD-52,y,12,COL.coral);y+=27;
  box(PAD,y,CW,3,COL.line,null,1);if(count()>0)box(PAD,y,CW*(count()/state.mode),3,COL.coral,null,1);y+=17;
- scene(c,PAD,y,CW,Math.min(158,H*.19),Number(state.lifeId.slice(1))-1);y+=Math.min(158,H*.19)+19;
+ const sceneH=Math.min(158,H*.19);drawLifeScene(c,PAD,y,CW,sceneH,Number(state.lifeId.slice(1))-1);y+=sceneH+19;
  y=wrap(q.title,PAD,y,CW,24,COL.ink,33,'600');y+=14;y=wrap(q.story,PAD,y,CW,16,COL.ink,27);y+=16;txt(q.prompt,PAD,y,15,COL.coral,'600');y+=32;
- q.choices.forEach(o=>{const chosen=selected===o.choice_id,ls=lines(o.text,CW-76,15),bh=Math.max(64,ls.length*24+24);box(PAD,y,CW,bh,chosen?'#eaf8ef':COL.white,chosen?COL.coral:COL.line,12);box(PAD+13,y+17,27,27,chosen?COL.coral:'#f2f5f3',null,14);txt(chosen?'✓':o.choice_id,PAD+20,y+22,14,chosen?COL.white:COL.muted,'600');wrap(o.text,PAD+51,y+13,CW-76,15,COL.ink,24);hit(PAD,y,CW,bh,o.text,()=>submit(o.choice_id,q.question_id));y+=bh+10;});
+ q.choices.forEach(o=>{const chosen=selected===o.choice_id,ls=lines(o.text,CW-76,15),bh=Math.max(64,ls.length*24+24);box(PAD,y,CW,bh,chosen?'#eaf8ef':COL.white,chosen?COL.coral:COL.line,12);box(PAD+13,y+17,27,27,chosen?COL.coral:'#f2f5f3',null,14);txt(o.choice_id,PAD+20,y+22,14,chosen?COL.white:COL.muted,'600');wrap(o.text,PAD+51,y+13,CW-76,15,COL.ink,24);hit(PAD,y,CW,bh,o.text,()=>submit(o.choice_id,q.question_id));y+=bh+10;});
  if(!validAnswer(q)){txt('暂时跳过这个情境',PAD+(CW-128)/2,y+15,14,COL.muted);hit(PAD,y,CW,44,'暂时跳过这个情境',()=>submit(null,q.question_id));y+=54;}
  foot('下一题',advance,validAnswer(q),{label:'上一题',fn:previousQuestion,enabled:state.trail.indexOf(q.question_id)>0});return y+12;
 }
@@ -96,37 +114,76 @@ function radar(result,x,y,w){const cx=x+w/2,cy=y+132,r=Math.min(91,w*.27),ds=dat
  c.beginPath();ds.forEach((d,i)=>{const a=i*Math.PI*2/9-Math.PI/2,v=(result.scores[d.id]||0)/100,xx=cx+Math.cos(a)*r*v,yy=cy+Math.sin(a)*r*v;i?c.lineTo(xx,yy):c.moveTo(xx,yy);});c.closePath();c.fillStyle='rgba(7,169,86,.15)';c.fill();c.strokeStyle=COL.coral;c.lineWidth=2;c.stroke();c.lineWidth=1;
 }
 function section(title,y){txt(title,PAD,y,20,COL.ink,'600','sans-serif');return y+37;}
-function turnReport(page){reportPage=page;scroll=0;focusIndex=-1;reportScores=false;render();}
+function currentReport(){return buildReport(bank(),state.answers,16,state.reflections);}
+const sceneSrc=['scenes/l1.jpg','scenes/l2.jpg','scenes/l3.jpg','scenes/l4.jpg','scenes/l5.jpg','scenes/l6.jpg'];
+const portraitSrc={'日历恋人':'portraits/calendar-lover.jpg','边界先行':'portraits/boundary.jpg','有话直说':'portraits/speak.jpg','慢热留白':'portraits/slow.jpg','先试再说':'portraits/trial.jpg','善后专家':'portraits/repair.jpg','以后再说':'portraits/later.jpg','不肯将就':'portraits/refuse.jpg'};
+const imageCache={};
+function cachedImage(src){if(!src)return null;if(imageCache[src])return imageCache[src];imageCache[src]={img:null};P.loadImage(src,img=>{imageCache[src].img=img;render();});return imageCache[src];}
+function portraitImage(name){return cachedImage(portraitSrc[name]);}
+function drawLifeScene(ctx,x,y,w,h,index){const art=cachedImage(sceneSrc[index]);const r=Math.min(22,w*.12);if(art&&art.img)drawCover(ctx,art.img,x,y,w,h,r);else{ctx.save();round(ctx,x,y,w,h,r);ctx.fillStyle='#e7ece9';ctx.fill();ctx.restore();}}
+function drawLifeGrid(ctx,x,y,w,h){const gap=w*.026,dw=(w-gap*2)/3,dh=(h-gap)/2;for(let i=0;i<6;i++)drawLifeScene(ctx,x+(i%3)*(dw+gap),y+Math.floor(i/3)*(dh+gap),dw,dh,i);}
+function drawCover(ctx,img,x,y,w,h,r){ctx.save();round(ctx,x,y,w,h,r);ctx.clip();const ir=img.width/img.height,box=w/h;let sx=0,sy=0,sw=img.width,sh=img.height;if(ir>box){sw=img.height*box;sx=(img.width-sw)/2;}else{sh=img.width/box;sy=(img.height-sh)*.12;}ctx.drawImage(img,sx,sy,sw,sh,x,y,w,h);ctx.restore();}
+function paintPoster(ctx,w,h,portrait){
+ const wrapAt=(text,x,y,width,size,lh,color,weight)=>{ctx.font=`${weight} ${size}px sans-serif`;ctx.fillStyle=color;let line='';const rows=[];for(const ch of String(text)){if(ctx.measureText(line+ch).width>width&&line){rows.push(line);line=ch;}else line+=ch;}if(line)rows.push(line);rows.forEach((row,i)=>ctx.fillText(row,x,y+i*lh));return y+rows.length*lh;};
+ ctx.textBaseline='top';ctx.textAlign='left';ctx.fillStyle='#f7f8fa';ctx.fillRect(0,0,w,h);ctx.fillStyle='#07a956';ctx.fillRect(0,0,w,18);
+ const pad=92;let y=128;
+ ctx.font='500 36px sans-serif';ctx.fillStyle='#89938d';ctx.fillText('你在亲密关系里的样子',pad,y);y+=88;
+ const nameY=y;ctx.font='600 88px sans-serif';ctx.fillStyle='#25362e';ctx.fillText(portrait.name,pad,y);
+ const hero=portraitImage(portrait.name);if(hero&&hero.img)drawCover(ctx,hero.img,w-pad-300,nameY-8,280,372,36);
+ y+=124;
+ y=wrapAt(portrait.line,pad,y,(hero&&hero.img?w-pad*2-330:w-pad*2),42,64,'#25362e','600');
+ y=Math.max(y,nameY+380)+48;
+ ctx.font='600 32px sans-serif';ctx.fillStyle='#07a956';ctx.fillText('锐评',pad,y);y+=64;
+ portrait.cuts.forEach((cut,i)=>{ctx.font='600 34px sans-serif';ctx.fillStyle='#07a956';ctx.fillText(String(i+1).padStart(2,'0'),pad,y);y=wrapAt(cut,pad+72,y,w-pad*2-72,36,54,'#25362e','500');y+=40;});
+ if(portrait.quote){y+=16;ctx.fillStyle='#ffffff';round(ctx,pad,y,w-pad*2,210,28);ctx.fill();ctx.font='500 30px sans-serif';ctx.fillStyle='#89938d';ctx.fillText('你刚刚就是这么选的',pad+36,y+32);wrapAt(`「${portrait.quote.title}」里，你选了「${portrait.quote.choice}」`,pad+36,y+84,w-pad*2-72,32,48,'#25362e','500');}
+ ctx.font='28px sans-serif';ctx.fillStyle='#89938d';ctx.fillText('平行人生 · 娱乐体验，非心理诊断',pad,h-96);
+}
+function savePoster(){const reportData=currentReport();if(!reportData||!reportData.portrait)return;P.exportPoster((ctx,w,h)=>paintPoster(ctx,w,h,reportData.portrait),ok=>{toast=ok?'长图已生成，可以保存后发给别人。':'这台设备暂时存不了图片，可以截图分享。';render();});}
 function report(){
- const reportData=buildReport(bank(),state.answers,reportKind,state.reflections);
- if(!reportData)return lifeList();
- const part=reportData.sections[reportPage];let y=TOP+14;
- y=wrap(reportData.title,PAD,y,CW,25,COL.ink,34,'600');y+=18;
- button('16型原型',PAD,y,(CW-12)/2,38,()=>{reportKind=16;scroll=0;render();},reportKind===16?'active':'secondary');
- button('24型策略',PAD+(CW+12)/2,y,(CW-12)/2,38,()=>{reportKind=24;scroll=0;render();},reportKind===24?'active':'secondary');y+=50;
- const labels=['总览','偏好','行为','思维','需要','冲突','优势','成长'],bw=(CW-24)/4;
- labels.forEach((label,i)=>button(label,PAD+(i%4)*(bw+8),y+Math.floor(i/4)*38,bw,30,()=>turnReport(i),reportPage===i?'active':'secondary'));
- y+=92;txt(part.id+' · '+part.label,PAD,y,12,COL.coral,'600');y+=27;
- y=wrap(part.title,PAD,y,CW,22,COL.ink,32,'600');y+=22;
- if(reportPage===0){y=wrap(reportData.archetype.name,PAD,y,CW,28,COL.coral,38,'600');y+=10;if(reportData.archetype.mixed){txt('混合倾向',PAD,y,12,COL.muted);y+=28;}}
- for(const paragraph of part.paragraphs){y=wrap(paragraph,PAD,y,CW,16,COL.ink,28);y+=18;}
- const closing=reportPage===7?part.items[part.items.length-1]:null;
- for(const item of closing?part.items.slice(0,-1):part.items){y=wrap(item.label,PAD,y,CW,15,COL.coral,24,'600');y+=8;y=wrap(item.text,PAD,y,CW,16,COL.ink,27);y+=22;}
- if(reportPage===1){button(reportScores?'收起九维':'查看九维',PAD,y,CW,40,()=>{reportScores=!reportScores;render();});y+=56;if(reportScores){radar({scores:reportData.scores},PAD,y,CW);y+=278;for(const d of data.model.dimensions){const v=reportData.scores[d.id];txt(d.name,PAD,y,14,COL.ink);txt(v===null?'—':String(Math.round(v)),W-PAD-30,y,14,COL.coral);y+=25;box(PAD,y,CW,4,COL.line,null,2);if(v>0)box(PAD,y,CW*v/100,4,COL.coral,null,2);y+=22;}}}
- if([2,3,4,7].includes(reportPage)){
-  txt('你在游戏中选择了',PAD,y,12,COL.muted);y+=26;
-  for(const ev of part.evidence){const sourceLife=lives().find(l=>l.id===ev.lifeId),caption=(sourceLife?sourceLife.name+' · ':'')+ev.title;
-   const capHeight=lines(caption,CW-28,12).length*20,bodyHeight=lines(ev.choiceText,CW-28,15).length*25,bh=capHeight+bodyHeight+34;
-   box(PAD,y,CW,bh,'#edf5f0',null,14);wrap(caption,PAD+14,y+12,CW-28,12,COL.muted,20);wrap(ev.choiceText,PAD+14,y+20+capHeight,CW-28,15,COL.ink,25);y+=bh+14;
-  }
- }
- if(reportPage>=2){
-  if(part.note){y+=10;txt('你的补充',PAD,y,13,COL.coral,'600');y+=28;y=wrap(part.note,PAD,y,CW,16,COL.ink,27);y+=20;}
-  button(part.note?'修改补充':'补充我的故事',PAD,y,CW,42,()=>P.editText(part.note,value=>{if(value===null)return;state.reflections[part.id]=value.slice(0,600);persist();render();}));y+=62;
- }
- if(closing){y=wrap(closing.text,PAD,y,CW,17,COL.ink,29);y+=24;txt('娱乐性自我探索 · 非心理诊断',PAD,y,12,COL.muted);y+=30;}
- foot(reportPage===7?'回到首页':'下一章',()=>reportPage===7?go('home',true):turnReport(reportPage+1),true,{label:reportPage===0?'修改答案':'上一章',fn:()=>reportPage===0?editAnswers():turnReport(reportPage-1)});
- return y+16;
+ const reportData=currentReport();
+ if(!reportData||!reportData.portrait)return lifeList();
+ const portrait=reportData.portrait,art=portraitImage(portrait.name);
+ const inset=20,faceW=art?112:0,faceH=art?140:0,textW=CW-inset*2-faceW-(art?16:0);
+ const lineLs=lines(portrait.line,CW-inset*2,16,'600');
+ const rowH=Math.max(72,faceH),cardH=inset+rowH+18+lineLs.length*26+inset;
+ let y=TOP+16;
+ box(PAD,y,CW,cardH,COL.white,null,22);
+ const nameTop=y+inset+(rowH-62)/2;
+ txt('你在亲密关系里的样子',PAD+inset,nameTop,13,COL.muted);
+ wrap(portrait.name,PAD+inset,nameTop+22,textW,32,COL.ink,40,'600');
+ if(art&&art.img)drawCover(c,art.img,PAD+CW-inset-faceW,y+inset,faceW,faceH,18);
+ c.strokeStyle=COL.line;c.beginPath();c.moveTo(PAD+inset,y+inset+rowH+8);c.lineTo(PAD+CW-inset,y+inset+rowH+8);c.stroke();
+ wrap(portrait.line,PAD+inset,y+inset+rowH+18,CW-inset*2,16,COL.ink,26,'600');
+ y+=cardH+26;
+ txt('锐评',PAD+4,y,13,COL.coral,'600');y+=20;
+ portrait.cuts.forEach((cut,i)=>{const bodyW=CW-inset*2-40,ls=lines(cut,bodyW,16),h=Math.max(72,18+ls.length*25+18);box(PAD,y,CW,h,COL.white,null,16);txt(String(i+1).padStart(2,'0'),PAD+inset,y+18,13,COL.coral,'600');wrap(cut,PAD+inset+40,y+16,bodyW,16,COL.ink,25);y+=h+10;});
+ if(portrait.quote){y+=6;const body=`「${portrait.quote.title}」里，你选了「${portrait.quote.choice}」`,ls=lines(body,CW-inset*2,15),h=16+20+8+ls.length*24+16;box(PAD,y,CW,h,'#edf5f0',null,16);txt('你刚刚就是这么选的',PAD+inset,y+16,12,COL.muted);wrap(body,PAD+inset,y+42,CW-inset*2,15,COL.ink,24);y+=h+18;}
+ txt('娱乐体验 · 非心理诊断',PAD+4,y,12,COL.muted);y+=24;
+ foot('生成我的人格画像长图',()=>go('poster'));
+ return y+8;
+}
+function poster(){
+ const reportData=currentReport();
+ if(!reportData||!reportData.portrait)return report();
+ const portrait=reportData.portrait,art=portraitImage(portrait.name);
+ const inset=20,faceW=art?112:0,faceH=art?140:0,textW=CW-inset*2-faceW-(art?16:0);
+ const lineLs=lines(portrait.line,CW-inset*2,16,'600');
+ const rowH=Math.max(72,faceH),cardH=inset+rowH+18+lineLs.length*26+inset;
+ let y=TOP+16;
+ txt('长图预览',PAD+4,y,13,COL.muted);y+=24;
+ box(PAD,y,CW,cardH,COL.white,null,22);
+ const nameTop=y+inset+(rowH-62)/2;
+ txt('你在亲密关系里的样子',PAD+inset,nameTop,13,COL.muted);
+ wrap(portrait.name,PAD+inset,nameTop+22,textW,32,COL.ink,40,'600');
+ if(art&&art.img)drawCover(c,art.img,PAD+CW-inset-faceW,y+inset,faceW,faceH,18);
+ c.strokeStyle=COL.line;c.beginPath();c.moveTo(PAD+inset,y+inset+rowH+8);c.lineTo(PAD+CW-inset,y+inset+rowH+8);c.stroke();
+ wrap(portrait.line,PAD+inset,y+inset+rowH+18,CW-inset*2,16,COL.ink,26,'600');
+ y+=cardH+22;
+ portrait.cuts.forEach((cut,i)=>{const bodyW=CW-inset*2-40,ls=lines(cut,bodyW,16),h=Math.max(72,18+ls.length*25+18);box(PAD,y,CW,h,COL.white,null,16);txt(String(i+1).padStart(2,'0'),PAD+inset,y+18,13,COL.coral,'600');wrap(cut,PAD+inset+40,y+16,bodyW,16,COL.ink,25);y+=h+10;});
+ if(portrait.quote){y+=6;const body=`「${portrait.quote.title}」里，你选了「${portrait.quote.choice}」`,ls=lines(body,CW-inset*2,15),h=16+ls.length*24+16;box(PAD,y,CW,h,'#edf5f0',null,16);wrap(body,PAD+inset,y+16,CW-inset*2,15,COL.ink,24);y+=h+16;}
+ txt('保存后即可发给别人。娱乐体验，非心理诊断。',PAD+4,y,12,COL.muted);y+=24;
+ foot('保存长图',savePoster);
+ return y+8;
 }
 function library(){let y=heading('','人格图鉴');button('16型原型',PAD,y,(CW-12)/2,42,()=>{libraryKind=16;libraryPage=0;go('library');},libraryKind===16?'active':'secondary');button('24型策略',PAD+(CW+12)/2,y,(CW-12)/2,42,()=>{libraryKind=24;libraryPage=0;go('library');},libraryKind===24?'active':'secondary');y+=65;
  const arr=libraryKind===16?data.types16:data.types24;
@@ -138,7 +195,7 @@ function settings(){let y=heading('留白与边界','设置与隐私');y=section
 }
 function render(){if(screen==='report'&&!reportReady())screen='lives';hits=[];c.clearRect(0,0,W,H);c.fillStyle=COL.paper;c.fillRect(0,0,W,H);c.save();c.beginPath();c.rect(0,TOP,W,BOTTOM-TOP);c.clip();c.translate(0,-scroll);
  // Footer is drawn outside the scroll transform after content.
- const end=({home,setup,lives:lifeList,prologue,story:storyScreen,report,library,settings}[screen]||home)();
+ const end=({home,setup,lives:lifeList,prologue,story:storyScreen,report,poster,library,settings}[screen]||home)();
  c.restore();maxScroll=Math.max(0,end-BOTTOM+12);header();
  if(pendingFooter){const args=pendingFooter;pendingFooter=null;drawFoot(...args);}
  if(scroll>maxScroll){scroll=maxScroll;render();return;}
@@ -168,6 +225,13 @@ module.exports = function createPlatform() {
   const ctx = canvas.getContext('2d');
   const platform = {
     api, canvas, ctx,
+    loadImage(src, done) {
+      if (!api.createImage) { done(null); return; }
+      const img = api.createImage();
+      img.onload = () => done(img);
+      img.onerror = () => done(null);
+      img.src = src;
+    },
     load() { try { return api.getStorageSync('parallel-life-v1') || null; } catch (_) { return { invalid: true }; } },
     save(value) { try { api.setStorageSync('parallel-life-v1', value); return true; } catch (_) { return false; } },
     clear() { try { api.removeStorageSync('parallel-life-v1'); return true; } catch (_) { return false; } },
@@ -185,6 +249,19 @@ module.exports = function createPlatform() {
       const cancel=()=>finish(null);
       api.onKeyboardConfirm(confirm);if(api.onKeyboardComplete)api.onKeyboardComplete(cancel);
       api.showKeyboard({defaultValue:value,maxLength:600,multiple:true,confirmHold:false,confirmType:'done',fail:cancel});
+    },
+    exportPoster(draw, done) {
+      if (api.__exportPoster) { try { api.__exportPoster(draw); done(true); } catch (_) { done(false); } return; }
+      let off; try { off = api.createOffscreenCanvas({ type: '2d', width: 1080, height: 1920 }); } catch (_) { done(false); return; }
+      const ctx = off.getContext('2d'); draw(ctx, 1080, 1920);
+      const finish = ok => done(!!ok);
+      if (!api.canvasToTempFilePath) { finish(false); return; }
+      api.canvasToTempFilePath({ canvas: off, destWidth: 1080, destHeight: 1920, success: res => {
+        const file = res.tempFilePath;
+        if (api.saveImageToPhotosAlbum) api.saveImageToPhotosAlbum({ filePath: file, success: () => finish(true), fail: () => { if (api.previewImage) api.previewImage({ urls: [file] }); finish(true); } });
+        else if (api.previewImage) { api.previewImage({ urls: [file] }); finish(true); }
+        else finish(false);
+      }, fail: () => finish(false) });
     },
     share() { if(api.shareAppMessage) api.shareAppMessage({title:'六种人生，发现你的恋爱剧本',query:'from=parallel-life'}); },
     shareMenu() { if(api.showShareMenu) api.showShareMenu({menus:['shareAppMessage']}); }
@@ -375,6 +452,16 @@ const styles={
   reopen:'如果对方先停止说服，愿意分别听清意愿与边界，你可能更愿意继续说明自己的想法；继续交往仍需要双方同意。'
  }
 };
+const voices={
+ p:{name:'日历恋人',line:'没写进安排里的在乎，你不当真。',cuts:['你把心意写成下一步。时间、地点、办法，说清了才算靠近。','对方还停在委屈里，你已经把解决方案递过去了。','你很少空着手出现。别人于是忘了问：这次，谁来安排你。']},
+ b:{name:'边界先行',line:'没问过的靠近，你一概不算。',cuts:['你先确认意愿，再决定公开多少、帮到哪里。','关心是真的，但你把选择权留得很死。','想靠近的时候，你也习惯先留余地。对方往往只看见距离。']},
+ o:{name:'有话直说',line:'不说出口的心意，你自己也不信。',cuts:['你靠把话说开才靠近。沉默在你这里，很像不在乎。','对方需要安静时，你的回应来得更快。你以为在靠近，对方感到被催。','你愿意被听见。也不太能忍受话说到一半，人先走了。']},
+ s:{name:'慢热留白',line:'被催一次，你就退一步。',cuts:['你不急着把关系定死，宁可先看一段时间。','想念如果没说出口，就会连同人一起被藏起来。','你要的是不被催赶。没约定何时回来，等待就会被听成离开。']},
+ t:{name:'先试再说',line:'没试过的承诺，你懒得当真。',cuts:['你愿意先走一小步，也给自己留着改口的权利。','试行若没有下一次对质的时间，对方不知道这份关系何时才算数。','你把调整当成诚意。急着要确定的人，会把它听成退缩。']},
+ r:{name:'善后专家',line:'场面乱了，你总是最后一个走。',cuts:['失误之后，你不会停在解释。你要一个补上的动作。','你总是先提出修好。久了，别人习惯让你收拾。','你需要自己的修补被看见。否则你会急着证明：我已经做得够多。']},
+ u:{name:'以后再说',line:'难的那句，你习惯往后放。',cuts:['眼前的事先处理，关系里的难题被你推到以后。','你给了自己余地，却没告诉对方，以后是什么时候。','沉默在这里不是答案。不补上一句何时再谈，对方只能猜。']},
+ x:{name:'不肯将就',line:'不答应，比勉强靠近诚实。',cuts:['你分得清喜欢一个人，和接受一份关系安排。','你不肯为了维持亲近，答应自己不愿意承担的事。','你把拒绝说得很清楚。却常常忘了说：那我还愿不愿意，换一种方式留下。']}
+};
 const priority=['p','o','b','s','t','r','u','x'];
 function tagRows(rows,tag){return rows.filter(r=>r.tags.includes(tag));}
 function strongest(rows){return priority.map((tag,index)=>({tag,index,rows:tagRows(rows,tag)})).sort((a,b)=>b.rows.length-a.rows.length||new Set(b.rows.map(r=>r.q.life_id)).size-new Set(a.rows.map(r=>r.q.life_id)).size||a.index-b.index)[0].tag;}
@@ -424,7 +511,10 @@ function buildReport(questions,answers,kind=16,notes={}){
  else sections[6].items.push({label:'留给生活的例外',text:'这次选择比较一致。现实里有没有一次，你用了很不一样的方式？'});
  const adviceEvidence=pick(tagRows(group(['S3','S6']),overall).length?tagRows(group(['S3','S6']),overall):tagRows(rows,overall),2);
  sections[7].items=[{label:'写给你',text:style.self},{label:'写给想靠近你的人',text:style.partner},{label:'留给你的一个问题',text:'哪一段最像你？又有哪一次真实经历，让你想补上一句“但也不总是这样”？'}];sections[7].evidence=adviceEvidence.map(reference);
- return {title:'你在亲密关系里的样子',kind,archetype,sections,scores:{...result.scores},complete:true};
+ const voice=voices[overall],cuts=voice.cuts.slice();
+ if(exception)cuts.push(`也别装成只有一种样子。在「${exception.q.title}」里，你选了另一条路。`);
+ const portrait={name:voice.name,line:voice.line,cuts,quote:opening?{title:opening.q.title,choice:opening.choice.text}:null};
+ return {title:'你在亲密关系里的样子',kind,archetype,sections,scores:{...result.scores},portrait,complete:true};
 }
 module.exports={buildReport,outline};
 

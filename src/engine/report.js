@@ -111,6 +111,16 @@ const styles={
   reopen:'如果对方先停止说服，愿意分别听清意愿与边界，你可能更愿意继续说明自己的想法；继续交往仍需要双方同意。'
  }
 };
+const voices={
+ p:{name:'日历恋人',line:'没写进安排里的在乎，你不当真。',cuts:['你把心意写成下一步。时间、地点、办法，说清了才算靠近。','对方还停在委屈里，你已经把解决方案递过去了。','你很少空着手出现。别人于是忘了问：这次，谁来安排你。']},
+ b:{name:'边界先行',line:'没问过的靠近，你一概不算。',cuts:['你先确认意愿，再决定公开多少、帮到哪里。','关心是真的，但你把选择权留得很死。','想靠近的时候，你也习惯先留余地。对方往往只看见距离。']},
+ o:{name:'有话直说',line:'不说出口的心意，你自己也不信。',cuts:['你靠把话说开才靠近。沉默在你这里，很像不在乎。','对方需要安静时，你的回应来得更快。你以为在靠近，对方感到被催。','你愿意被听见。也不太能忍受话说到一半，人先走了。']},
+ s:{name:'慢热留白',line:'被催一次，你就退一步。',cuts:['你不急着把关系定死，宁可先看一段时间。','想念如果没说出口，就会连同人一起被藏起来。','你要的是不被催赶。没约定何时回来，等待就会被听成离开。']},
+ t:{name:'先试再说',line:'没试过的承诺，你懒得当真。',cuts:['你愿意先走一小步，也给自己留着改口的权利。','试行若没有下一次对质的时间，对方不知道这份关系何时才算数。','你把调整当成诚意。急着要确定的人，会把它听成退缩。']},
+ r:{name:'善后专家',line:'场面乱了，你总是最后一个走。',cuts:['失误之后，你不会停在解释。你要一个补上的动作。','你总是先提出修好。久了，别人习惯让你收拾。','你需要自己的修补被看见。否则你会急着证明：我已经做得够多。']},
+ u:{name:'以后再说',line:'难的那句，你习惯往后放。',cuts:['眼前的事先处理，关系里的难题被你推到以后。','你给了自己余地，却没告诉对方，以后是什么时候。','沉默在这里不是答案。不补上一句何时再谈，对方只能猜。']},
+ x:{name:'不肯将就',line:'不答应，比勉强靠近诚实。',cuts:['你分得清喜欢一个人，和接受一份关系安排。','你不肯为了维持亲近，答应自己不愿意承担的事。','你把拒绝说得很清楚。却常常忘了说：那我还愿不愿意，换一种方式留下。']}
+};
 const priority=['p','o','b','s','t','r','u','x'];
 function tagRows(rows,tag){return rows.filter(r=>r.tags.includes(tag));}
 function strongest(rows){return priority.map((tag,index)=>({tag,index,rows:tagRows(rows,tag)})).sort((a,b)=>b.rows.length-a.rows.length||new Set(b.rows.map(r=>r.q.life_id)).size-new Set(a.rows.map(r=>r.q.life_id)).size||a.index-b.index)[0].tag;}
@@ -160,6 +170,9 @@ function buildReport(questions,answers,kind=16,notes={}){
  else sections[6].items.push({label:'留给生活的例外',text:'这次选择比较一致。现实里有没有一次，你用了很不一样的方式？'});
  const adviceEvidence=pick(tagRows(group(['S3','S6']),overall).length?tagRows(group(['S3','S6']),overall):tagRows(rows,overall),2);
  sections[7].items=[{label:'写给你',text:style.self},{label:'写给想靠近你的人',text:style.partner},{label:'留给你的一个问题',text:'哪一段最像你？又有哪一次真实经历，让你想补上一句“但也不总是这样”？'}];sections[7].evidence=adviceEvidence.map(reference);
- return {title:'你在亲密关系里的样子',kind,archetype,sections,scores:{...result.scores},complete:true};
+ const voice=voices[overall],cuts=voice.cuts.slice();
+ if(exception)cuts.push(`也别装成只有一种样子。在「${exception.q.title}」里，你选了另一条路。`);
+ const portrait={name:voice.name,line:voice.line,cuts,quote:opening?{title:opening.q.title,choice:opening.choice.text}:null};
+ return {title:'你在亲密关系里的样子',kind,archetype,sections,scores:{...result.scores},portrait,complete:true};
 }
 module.exports={buildReport,outline};

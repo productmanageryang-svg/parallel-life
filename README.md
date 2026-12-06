@@ -7,8 +7,8 @@
 先安装 Node.js，再下载仓库或执行：
 
 ```powershell
-git clone https://github.com/xiepm/Game.git
-cd Game
+git clone https://github.com/productmanageryang-svg/parallel-life.git
+cd parallel-life
 npm run build
 npm test
 npm start
